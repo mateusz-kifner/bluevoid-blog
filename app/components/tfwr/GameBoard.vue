@@ -4,6 +4,7 @@ import Map from './Map.vue'
 import ItemsPanel from './ItemsPanel.vue'
 import { Switch } from '~/components/ui/switch'
 import { Button } from '~/components/ui/button'
+import { REPLAY_WINDOW_SIZE_DEFAULT } from '~/utils/tfwr-replay'
 import type { PrefillResult } from '~/utils/tfwr-prefill'
 import type { TfwrStep } from '~/utils/tfwr-runner'
 
@@ -33,7 +34,17 @@ const replayPlaying = ref(false)
 const baseSpeed = 300
 const speedMultiplier = ref(1)
 const replaySpeed = ref(300)
-const replayWindowSize = ref<number>(3)
+const replayWindowSize = ref<number>(REPLAY_WINDOW_SIZE_DEFAULT)
+
+/** True when the trail covers the whole run, i.e. every move from the start. */
+const showAllMoves = computed(() => {
+  const stepsLength = props.steps?.length ?? 0
+  return stepsLength > 0 && replayWindowSize.value >= stepsLength
+})
+
+const trailLabel = computed(() =>
+  showAllMoves.value ? 'All' : `${replayWindowSize.value} move${replayWindowSize.value === 1 ? '' : 's'}`,
+)
 
 watch(() => speedMultiplier.value, (m) => {
   replaySpeed.value = Math.max(25, Math.round(baseSpeed / m))
@@ -127,9 +138,25 @@ const allItems = computed(() => {
           <span class="text-xs ml-2">{{ replaySpeed }}ms</span>
         </div>
         <div class="flex items-center gap-1 ml-2">
-          <Button size="sm" variant="secondary" :disabled="replayWindowSize <= 1" @click="replayWindowSize = Math.max(1, replayWindowSize - 1)">-</Button>
-          <span class="text-xs w-8 text-center">{{ replayWindowSize }}</span>
-          <Button size="sm" variant="secondary" :disabled="replayWindowSize >= 10" @click="replayWindowSize = Math.min(10, replayWindowSize + 1)">+</Button>
+          <span class="text-xs">Trail</span>
+          <input
+            class="w-24 accent-primary"
+            type="range"
+            min="1"
+            :max="Math.max(1, steps?.length ?? 1)"
+            v-model.number="replayWindowSize"
+            :disabled="!steps?.length"
+            title="Number of previous moves shown as trail"
+          />
+          <Button
+            size="sm"
+            variant="secondary"
+            :class="{ 'bg-primary/20': showAllMoves }"
+            :disabled="!steps?.length"
+            title="Show all moves from the start"
+            @click="replayWindowSize = steps?.length ?? REPLAY_WINDOW_SIZE_DEFAULT"
+          >All</Button>
+          <span class="text-xs w-16 text-center">{{ trailLabel }}</span>
         </div>
       </div>
       <div class="w-full">

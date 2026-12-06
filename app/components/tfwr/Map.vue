@@ -3,8 +3,9 @@ import { computed, onMounted, provide, ref } from 'vue'
 import { IconZoomIn, IconZoomOut, IconMaximize } from '@tabler/icons-vue'
 import { Button } from '~/components/ui/button'
 import { usePanZoom } from '~/composables/tfwr/usePanZoom'
+import { REPLAY_CELL_SIZE, REPLAY_WINDOW_SIZE_DEFAULT, useTfwrReplayWindow } from '~/composables/tfwr/useTfwrReplayWindow'
 import MapTile from './MapTile.vue'
-import type { TfwrStep } from '~/utils/tfwr-runner'
+import ReplayMarkerLayer from './ReplayMarkerLayer.vue'
 
 const props = defineProps<{
   board: any[]
@@ -56,7 +57,7 @@ onMounted(() => {
 
 // The wrapper's base size; tiles keep this size at every zoom level, and zoom
 // only rewrites this element's `transform` (one style mutation per frame).
-const CELL = 20
+const CELL = REPLAY_CELL_SIZE
 const gridStyle = computed(() => ({
   gridTemplateColumns: `repeat(${props.boardSize}, ${CELL}px)`,
   gridTemplateRows: `repeat(${props.boardSize}, ${CELL}px)`,
@@ -76,92 +77,17 @@ const cells = computed(() => {
   return out
 })
 
-const replayPoints = computed(() => {
-  if (!props.steps || props.replayIndex === undefined || props.replayIndex < 0) return []
-  const windowSize = props.replayWindowSize ?? 3
-  const startIdx = Math.max(0, props.replayIndex - (windowSize - 1))
-  const endIdx = Math.min(props.replayIndex, props.steps.length - 1)
-  const points: { x: number; y: number }[] = []
-  for (let i = startIdx; i <= endIdx; i++) {
-    const step = props.steps[i] as TfwrStep
-    if (step && typeof step.x === 'number' && typeof step.y === 'number') {
-      points.push({ x: step.x, y: step.y })
-    }
-  }
-  return points
+// Trail state (path points, direction changes, action markers) comes from the
+// shared replay composable so the math stays unit-testable outside Vue.
+const { replayPoints, replayDirectionChanges, replayMarkers, replaySvgPath } = useTfwrReplayWindow({
+  steps: () => props.steps ?? [],
+  index: () => props.replayIndex ?? -1,
+  size: () => props.replayWindowSize ?? REPLAY_WINDOW_SIZE_DEFAULT,
+  boardSize: () => props.boardSize,
 })
 
-const directionChanges = computed(() => {
-  const points = replayPoints.value
-  if (points.length < 3) return 0
-  let changes = 0
-  let prevDx = 0
-  let prevDy = 0
-  let first = true
-  for (let i = 1; i < points.length; i++) {
-    const dx = points[i].x - points[i-1].x
-    const dy = points[i].y - points[i-1].y
-    if (!first) {
-      if (dx !== prevDx || dy !== prevDy) {
-        changes++
-      }
-    }
-    prevDx = dx
-    prevDy = dy
-    first = false
-  }
-  return changes
-})
-
-const showMovementArrows = computed(() => directionChanges.value < 2)
-
-const replaySvgPath = computed(() => {
-  const points = replayPoints.value
-  if (points.length < 2) return ''
-  const d = points.map((p, i) => {
-    const row = props.boardSize - 1 - p.y
-    const col = p.x
-    const cx = (col + 0.5) * CELL
-    const cy = (row + 0.5) * CELL
-    return `${i === 0 ? 'M' : 'L'} ${cx} ${cy}`
-  }).join(' ')
-  return d
-})
-
-const replayActions = computed(() => {
-  if (!props.steps || props.replayIndex === undefined || props.replayIndex < 0) return []
-  const windowSize = props.replayWindowSize ?? 3
-  const startIdx = Math.max(0, props.replayIndex - (windowSize - 1))
-  const endIdx = Math.min(props.replayIndex, props.steps.length - 1)
-  const actions: { x: number; y: number; type: 'move' | 'harvest' | 'plant' | 'till'; code: string; index: number; opacity: number }[] = []
-  for (let i = startIdx; i <= endIdx; i++) {
-    const step = props.steps[i] as TfwrStep
-    if (!step || !step.code) continue
-    const code = step.code.toLowerCase()
-    let type: 'move' | 'harvest' | 'plant' | 'till' | null = null
-    if (code.includes('move(')) type = 'move'
-    else if (code.includes('harvest(')) type = 'harvest'
-    else if (code.includes('plant(')) type = 'plant'
-    else if (code.includes('till(')) type = 'till'
-    if (type) {
-      actions.push({ x: step.x, y: step.y, type, code: step.code, index: i, opacity: 1 })
-    }
-  }
-  const lastIndexByType: Record<string, number> = {}
-  for (const a of actions) {
-    if (lastIndexByType[a.type] === undefined || a.index > lastIndexByType[a.type]) {
-      lastIndexByType[a.type] = a.index
-    }
-  }
-  for (const a of actions) {
-    a.opacity = a.index === lastIndexByType[a.type] ? 1 : 0.2
-  }
-  return actions
-})
-
-const replayActionMarkers = computed(() => {
-  return replayActions.value.filter(a => a.type !== 'move')
-})
+// Straight runs keep the directional arrowhead; mazes stay a plain trail.
+const showMovementArrows = computed(() => replayDirectionChanges.value < 2)
 </script>
 
 <template>
@@ -195,29 +121,8 @@ const replayActionMarkers = computed(() => {
           stroke-linejoin="round"
           marker-end="url(#arrowhead)"
         />
-        <g
-          v-for="action in replayActionMarkers"
-          :key="`${action.x}-${action.y}-${action.type}-${action.index}`"
-          :style="{ opacity: action.opacity }"
-        >
-          <circle
-            :cx="(action.x + 0.5) * CELL"
-            :cy="(props.boardSize - 1 - action.y + 0.5) * CELL"
-            r="6"
-            fill="rgba(255,255,255,0.15)"
-            stroke="rgba(255,255,255,0.8)"
-            stroke-width="1.5"
-          />
-          <text
-            :x="(action.x + 0.5) * CELL"
-            :y="(props.boardSize - 1 - action.y + 0.5) * CELL"
-            text-anchor="middle"
-            dominant-baseline="central"
-            font-size="10"
-            fill="white"
-          >{{ action.type[0].toUpperCase() }}</text>
-        </g>
       </svg>
+      <ReplayMarkerLayer :markers="replayMarkers" :board-size="props.boardSize" />
     </div>
       <div class="absolute bottom-2 left-2 text-[10px] font-mono text-muted-foreground pointer-events-none">
         {{ (scale * 100).toFixed(0) }}% · drag to pan, scroll to zoom
