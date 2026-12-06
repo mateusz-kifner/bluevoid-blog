@@ -300,11 +300,14 @@ def get_cost(thing):
 
 def unlock(unlock):
     _add_ticks(200, True)
+    # Keys are lowercased so research purchases (catalog ids like "loops")
+    # match the script-side names (Unlocks.Loops) case-insensitively.
+    _unlocked[builtins.str(unlock).lower()] = True
     return True
 
 def num_unlocked(thing):
     _add_ticks(1)
-    return 1
+    return 1 if builtins.str(thing).lower() in _unlocked else 0
 
 def leaderboard_run(leaderboard, file_name, speedup):
     _add_ticks(200)
@@ -456,6 +459,14 @@ def __set_prefill_items__(items):
     _inventory = dict(resolved)
     return dict(resolved)
 
+def __apply_unlocks__(ids):
+    """Host-only helper. Replaces the unlocked set, e.g. with the research
+    tree purchases the UI keeps between runs. Called right after __reset__,
+    like __set_prefill_items__. Free of tick cost."""
+    global _unlocked
+    _unlocked = {builtins.str(i).lower(): True for i in ids}
+    return dict(_unlocked)
+
 def _board_payload():
     """The board as a plain list of rows, bottom row first."""
     return [builtins.list(row) for row in _board]
@@ -472,6 +483,7 @@ def _state_dict():
         'board': _board_payload(),
         'inventory': dict(_inventory),
         'animations': builtins.list(_animations),
+        'unlocked': builtins.list(_unlocked),
     }
 
 def __state_json__():

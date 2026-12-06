@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, watchEffect } from 'vue'
-import { IconLoader, IconPlayerPlayFilled, IconTerminal2, IconPinnedOff, IconX, IconDeviceFloppy, IconBug } from '@tabler/icons-vue'
+import { IconLoader, IconPlayerPlayFilled, IconTerminal2, IconPinnedOff, IconX, IconDeviceFloppy, IconBug, IconTrophy } from '@tabler/icons-vue'
 import { toast } from 'vue-sonner'
 import Editor from '~/components/tfwr/Editor.vue'
 import Output from '~/components/tfwr/Output.vue'
@@ -8,10 +8,12 @@ import GameBoard from '~/components/tfwr/GameBoard.vue'
 import DebuggerPanel from '~/components/tfwr/DebuggerPanel.vue'
 import ScriptTabs from '~/components/tfwr/ScriptTabs.vue'
 import FloatingWindow from '~/components/tfwr/FloatingWindow.vue'
+import ResearchTree from '~/components/tfwr/ResearchTree.vue'
 import { Button } from '~/components/ui/button'
 import { useEngine } from '~/composables/tfwr/useEngine'
 import { useScripts } from '~/composables/tfwr/useScripts'
 import { useTfwrDebugger } from '~/composables/tfwr/useTfwrDebugger'
+import { useTfwrResearch } from '~/composables/tfwr/useTfwrResearch'
 import type { PrefillResult } from '~/utils/tfwr-prefill'
 import { createTfwrRunner, type TfwrDebugSnapshot, type TfwrStep } from '~/utils/tfwr-runner'
 
@@ -95,6 +97,9 @@ function applyDebugSnapshot(snapshot: TfwrDebugSnapshot) {
   }
   // The journal doubles as the replay source, so stepping also feeds the map.
   steps.value = dbgJournal.value
+  // Research follows the session: script unlocks join the tree and the
+  // wallet only carries over when the session started from it.
+  syncResearch(snapshot.state, dbgPrefill.value.status === 'none')
 }
 
 const {
@@ -112,6 +117,43 @@ const {
   runToEnd: dbgRunToEnd,
   reset: dbgReset,
 } = useTfwrDebugger({ runner, onSnapshot: applyDebugSnapshot })
+
+const {
+  showPanel: showResearch,
+  wallet,
+  tree: researchTree,
+  unlockedCount,
+  totalCount,
+  syncState: syncResearch,
+  purchase: buyResearchEntry,
+  resetProgress: resetResearch,
+} = useTfwrResearch({ runner })
+
+// The board shows what the drone carries: the persistent wallet until a run
+// replaces it with the run's own inventory.
+inventory.value = { ...wallet.value }
+
+function buyResearch(id: string) {
+  const result = buyResearchEntry(id)
+  if (result.purchased) {
+    toast.success(`Unlocked ${result.title}`, { description: 'The upgrade now applies to every future run.' })
+    return
+  }
+  const description = result.reason === 'unaffordable' && result.missing?.length
+    ? `Need ${result.missing.map(c => `${Math.max(0, c.amount - (wallet.value[c.item] ?? 0))} more ${c.item}`).join(', ')}.`
+    : result.reason === 'locked'
+      ? 'Unlock its parent upgrade first.'
+      : result.reason === 'unavailable'
+        ? 'Its cost includes items the simulator does not have.'
+        : undefined
+  if (result.reason !== 'already') toast.error(`Cannot unlock ${result.title}`, { description })
+}
+
+function clearResearch() {
+  resetResearch()
+  inventory.value = {}
+  toast.success('Research progress cleared', { description: 'Wallet and unlocks reset to a fresh save.' })
+}
 
 async function startDebug() {
   output.value = ''
@@ -209,6 +251,7 @@ async function runCode() {
     steps.value = result.steps ?? []
     if (result.steps.length) lines.push('', 'Statement log:', ...stepLines(result.steps))
     output.value = lines.join('\n')
+    syncResearch(result.state, result.prefill.status === 'none')
   }
   catch (e) {
     output.value = String(e)
@@ -280,6 +323,16 @@ async function runCode() {
               <IconBug class="h-4 w-4" />
               <span class="sr-only">Toggle debugger</span>
             </Button>
+            <Button
+              variant="outline"
+              size="icon"
+              class="bg-background/80 backdrop-blur"
+              :title="showResearch ? 'Hide research tree' : 'Show research tree'"
+              @click="showResearch = !showResearch"
+            >
+              <IconTrophy class="h-4 w-4" />
+              <span class="sr-only">Toggle research tree</span>
+            </Button>
           </template>
         </Editor>
         <DebuggerPanel
@@ -340,5 +393,15 @@ async function runCode() {
     >
       <Output :output="output" class="border-0 rounded-none" />
     </FloatingWindow>
+    <ResearchTree
+      :open="showResearch"
+      :nodes="researchTree"
+      :inventory="wallet"
+      :unlocked-count="unlockedCount"
+      :total-count="totalCount"
+      @close="showResearch = false"
+      @purchase="buyResearch"
+      @reset-progress="clearResearch"
+    />
   </div>
 </template>

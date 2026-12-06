@@ -23,6 +23,8 @@ export interface TfwrState {
   board: TfwrCell[][]
   inventory: PrefillItems
   animations: string[]
+  /** Unlock ids the engine knows, e.g. research purchases or script `unlock()` calls. */
+  unlocked: string[]
 }
 
 /** One journal record: state after a single top-level statement ran. */
@@ -84,13 +86,27 @@ export interface TfwrDebugSnapshot {
 
 export type EngineLoader = () => Promise<PyodideInterface>
 
-const PREPARE_CODE = '__reset__()\n__set_prefill_items__(json.loads(__tfwr_prefill))'
+// The host sets __tfwr_prefill and __tfwr_unlocks before running this. A
+// script without a prefill comment starts from the persistent wallet the UI
+// keeps, so research purchases and harvested items survive between runs like
+// in the real game.
+const PREPARE_CODE = '__reset__()\n__apply_unlocks__(json.loads(__tfwr_unlocks))\n__set_prefill_items__(json.loads(__tfwr_prefill))'
 
 function stateFrom(raw: unknown): TfwrState {
   return raw as TfwrState
 }
 
 export function createTfwrRunner(loadEngine: EngineLoader) {
+  // Research-tree state the UI owns between runs, replayed into every fresh
+  // engine session by PREPARE_CODE.
+  let unlocks: string[] = []
+  let wallet: PrefillItems = {}
+
+  /** Starting items for a run: the prefill comment wins, otherwise the wallet. */
+  function startItems(prefill: PrefillResult): PrefillItems {
+    return prefill.status === 'none' ? wallet : prefill.items
+  }
+
   function readState(pyodide: PyodideInterface): TfwrState | null {
     // Reading state costs no ticks, so it is safe even after an error left the
     // engine mid-run; but the engine itself may be unusable, so guard anyway.
@@ -113,7 +129,8 @@ export function createTfwrRunner(loadEngine: EngineLoader) {
     const pyodide = await loadEngine()
     pyodide.setStdout({ batched: (line: string) => { result.output += `${line}\n` } })
     pyodide.globals.set('__tfwr_source', source)
-    pyodide.globals.set('__tfwr_prefill', JSON.stringify(prefill.items))
+    pyodide.globals.set('__tfwr_prefill', JSON.stringify(startItems(prefill)))
+    pyodide.globals.set('__tfwr_unlocks', JSON.stringify(unlocks))
 
     const code = stepped
       ? `${PREPARE_CODE}\n__run_stepped__(__tfwr_source)`
@@ -146,6 +163,20 @@ export function createTfwrRunner(loadEngine: EngineLoader) {
     /** Run statement by statement and journal every state transition. */
     runStepped: (source: string) => execute(source, true),
     /**
+     * Research-tree purchases, replayed into the engine after every reset so
+     * scripts see the unlocks (and `unlock()`/`num_unlocked()` stay truthful).
+     */
+    setUnlocks: (ids: string[]) => {
+      unlocks = [...ids]
+    },
+    /**
+     * The persistent inventory: scripts without a prefill comment start from
+     * it, so bought upgrades and harvested items carry over between runs.
+     */
+    setWallet: (items: PrefillItems) => {
+      wallet = { ...items }
+    },
+    /**
      * Every item the game knows about, including ones the drone is not
      * carrying. Loading the engine defines them, so this needs no run.
      */
@@ -175,7 +206,8 @@ export function createTfwrRunner(loadEngine: EngineLoader) {
       let output = ''
       pyodide.setStdout({ batched: (line: string) => { output += `${line}\n` } })
       pyodide.globals.set('__tfwr_source', source)
-      pyodide.globals.set('__tfwr_prefill', JSON.stringify(prefill.items))
+      pyodide.globals.set('__tfwr_prefill', JSON.stringify(startItems(prefill)))
+      pyodide.globals.set('__tfwr_unlocks', JSON.stringify(unlocks))
       try {
         const raw = await pyodide.runPythonAsync(`${PREPARE_CODE}\n__debug_start__(__tfwr_source)`)
         const { ok, total, error, ...state } = JSON.parse(raw as string) as { ok: boolean, total: number, error: string | null } & TfwrState
