@@ -52,6 +52,36 @@ export interface TfwrRun {
   steps: TfwrStep[]
 }
 
+/** Result of opening an interactive debug session. `state` is the fresh
+ * engine the session starts from; it is null only when the engine never got
+ * that far (syntax or prefill error). */
+export interface TfwrDebugStartResult {
+  started: boolean
+  /** Number of top-level statements the session will step through. */
+  total: number
+  prefill: PrefillResult
+  output: string
+  error: PythonErrorDescription | null
+  state: TfwrState | null
+}
+
+/** One `debugStep` result: the statement that just ran, every script variable
+ * after it, anything it printed and the full simulation state. */
+export interface TfwrDebugSnapshot {
+  /** True when the session is over: script exhausted or stopped by an error. */
+  done: boolean
+  /** Index of the statement that just ran; null when none did. */
+  index: number | null
+  /** Journal record for the statement that just ran; null when none did. */
+  entry: TfwrStep | null
+  /** Every variable the script has defined, synced with the run. */
+  vars: Record<string, unknown>
+  /** Everything the step printed. */
+  output: string
+  error: PythonErrorDescription | null
+  state: TfwrState | null
+}
+
 export type EngineLoader = () => Promise<PyodideInterface>
 
 const PREPARE_CODE = '__reset__()\n__set_prefill_items__(json.loads(__tfwr_prefill))'
@@ -131,5 +161,64 @@ export function createTfwrRunner(loadEngine: EngineLoader) {
         names.destroy()
       }
     },
+    /**
+     * Opens an interactive debug session for `source`: resets the engine like
+     * a plain run (including prefill) and parses the script into statements
+     * that `debugStep` then executes one at a time.
+     */
+    debugStart: async (source: string): Promise<TfwrDebugStartResult> => {
+      const prefill = parseScriptPrefill(source)
+      const result: TfwrDebugStartResult = { started: false, total: 0, prefill, output: '', error: null, state: null }
+      if (prefill.status === 'error') return result
+
+      const pyodide = await loadEngine()
+      let output = ''
+      pyodide.setStdout({ batched: (line: string) => { output += `${line}\n` } })
+      pyodide.globals.set('__tfwr_source', source)
+      pyodide.globals.set('__tfwr_prefill', JSON.stringify(prefill.items))
+      try {
+        const raw = await pyodide.runPythonAsync(`${PREPARE_CODE}\n__debug_start__(__tfwr_source)`)
+        const { ok, total, error, ...state } = JSON.parse(raw as string) as { ok: boolean, total: number, error: string | null } & TfwrState
+        result.started = ok
+        result.total = total
+        if (error) result.error = describePythonError(error)
+        result.state = stateFrom(state)
+      }
+      catch (error) {
+        result.error = describePythonError(error)
+        result.state = readState(pyodide)
+      }
+      return result
+    },
+    /** Executes the next statement of the open debug session and returns its
+     * snapshot. Calling it after the session is done is harmless: the engine
+     * reports `done` without executing anything. */
+    debugStep: async (): Promise<TfwrDebugSnapshot> => {
+      const pyodide = await loadEngine()
+      let output = ''
+      pyodide.setStdout({ batched: (line: string) => { output += `${line}\n` } })
+      try {
+        const raw = await pyodide.runPythonAsync('__debug_step__()')
+        const { entry, error, vars, done, index, ...state } = JSON.parse(raw as string) as {
+          done: boolean, index: number | null, entry: TfwrStep | null, vars: Record<string, unknown>, error: string | null
+        } & TfwrState
+        return {
+          done,
+          index,
+          entry,
+          vars,
+          output,
+          error: error ? describePythonError(error) : null,
+          state: stateFrom(state),
+        }
+      }
+      catch (error) {
+        // The engine call itself failed; report it as the session error so the
+        // UI can stop stepping instead of hanging on a dead session.
+        return { done: true, index: null, entry: null, vars: {}, output, error: describePythonError(error), state: readState(pyodide) }
+      }
+    },
   }
 }
+
+export type TfwrRunner = ReturnType<typeof createTfwrRunner>

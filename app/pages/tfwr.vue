@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, watchEffect } from 'vue'
-import { IconLoader, IconPlayerPlayFilled, IconTerminal2, IconPinnedOff, IconX, IconDeviceFloppy } from '@tabler/icons-vue'
+import { IconLoader, IconPlayerPlayFilled, IconTerminal2, IconPinnedOff, IconX, IconDeviceFloppy, IconBug } from '@tabler/icons-vue'
 import { toast } from 'vue-sonner'
 import Editor from '~/components/tfwr/Editor.vue'
 import Output from '~/components/tfwr/Output.vue'
 import GameBoard from '~/components/tfwr/GameBoard.vue'
+import DebuggerPanel from '~/components/tfwr/DebuggerPanel.vue'
 import ScriptTabs from '~/components/tfwr/ScriptTabs.vue'
 import FloatingWindow from '~/components/tfwr/FloatingWindow.vue'
 import { Button } from '~/components/ui/button'
 import { useEngine } from '~/composables/tfwr/useEngine'
 import { useScripts } from '~/composables/tfwr/useScripts'
+import { useTfwrDebugger } from '~/composables/tfwr/useTfwrDebugger'
 import type { PrefillResult } from '~/utils/tfwr-prefill'
-import { createTfwrRunner, type TfwrStep } from '~/utils/tfwr-runner'
+import { createTfwrRunner, type TfwrDebugSnapshot, type TfwrStep } from '~/utils/tfwr-runner'
 
 definePageMeta({
   layout: 'default',
@@ -78,6 +80,70 @@ onScopeDispose(() => window.removeEventListener('keydown', onKeydown))
 const { getEngine } = useEngine()
 const runner = createTfwrRunner(getEngine)
 
+const showDebugger = ref(false)
+
+/** Syncs board, drone, inventory, ticks and console with a debug snapshot. */
+function applyDebugSnapshot(snapshot: TfwrDebugSnapshot) {
+  if (snapshot.output) output.value += snapshot.output
+  if (snapshot.state) {
+    board.value = snapshot.state.board
+    boardSize.value = snapshot.state.boardSize
+    droneX.value = snapshot.state.posX
+    droneY.value = snapshot.state.posY
+    inventory.value = snapshot.state.inventory
+    ticks.value = snapshot.state.ticks
+  }
+  // The journal doubles as the replay source, so stepping also feeds the map.
+  steps.value = dbgJournal.value
+}
+
+const {
+  started: dbgStarted,
+  done: dbgDone,
+  busy: dbgBusy,
+  total: dbgTotal,
+  executed: dbgExecuted,
+  journal: dbgJournal,
+  vars: dbgVars,
+  error: dbgError,
+  prefill: dbgPrefill,
+  start: dbgStart,
+  step: dbgStep,
+  runToEnd: dbgRunToEnd,
+  reset: dbgReset,
+} = useTfwrDebugger({ runner, onSnapshot: applyDebugSnapshot })
+
+async function startDebug() {
+  output.value = ''
+  ticks.value = 0
+  await loadItemNames()
+  const ok = await dbgStart(active.value.code)
+  if (!ok) {
+    const lines: string[] = []
+    if (dbgPrefill.value.status === 'error') {
+      lines.push(`Invalid prefill comment:\n${dbgPrefill.value.message}`)
+    }
+    else if (dbgError.value) {
+      const frame = dbgError.value.frame ? ` (${dbgError.value.frame})` : ''
+      lines.push(`${dbgError.value.summary}${frame}`)
+    }
+    output.value = lines.join('\n')
+    setConsoleMode(lastVisibleMode.value)
+  }
+}
+
+async function stepDebug() {
+  await dbgStep()
+}
+
+async function runToEndDebug() {
+  await dbgRunToEnd()
+}
+
+function resetDebug() {
+  dbgReset()
+}
+
 /**
  * The preview always lists the whole item catalogue, so a run reads as a
  * change in amounts instead of a set of items appearing out of nowhere.
@@ -115,6 +181,8 @@ async function runCode() {
   running.value = true
   output.value = ''
   ticks.value = 0
+  // A plain run resets the engine, which invalidates any open debug session.
+  dbgReset()
   try {
     const result = await runner.runStepped(active.value.code)
     prefill.value = result.prefill
@@ -202,8 +270,33 @@ async function runCode() {
               <IconTerminal2 class="h-4 w-4" />
               <span class="sr-only">Toggle console</span>
             </Button>
+            <Button
+              variant="outline"
+              size="icon"
+              class="bg-background/80 backdrop-blur"
+              :title="showDebugger ? 'Hide debugger' : 'Show debugger'"
+              @click="showDebugger = !showDebugger"
+            >
+              <IconBug class="h-4 w-4" />
+              <span class="sr-only">Toggle debugger</span>
+            </Button>
           </template>
         </Editor>
+        <DebuggerPanel
+          v-if="showDebugger"
+          :started="dbgStarted"
+          :done="dbgDone"
+          :busy="dbgBusy"
+          :total="dbgTotal"
+          :executed="dbgExecuted"
+          :journal="dbgJournal"
+          :vars="dbgVars"
+          :error="dbgError"
+          @start="startDebug"
+          @step="stepDebug"
+          @continue="runToEndDebug"
+          @reset="resetDebug"
+        />
         <section v-if="consoleMode === 'docked'">
           <div class="flex items-center justify-between mb-3">
             <h2 class="text-xl font-semibold">Console</h2>
