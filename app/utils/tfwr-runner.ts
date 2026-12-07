@@ -132,9 +132,12 @@ export function createTfwrRunner(loadEngine: EngineLoader) {
     pyodide.globals.set('__tfwr_prefill', JSON.stringify(startItems(prefill)))
     pyodide.globals.set('__tfwr_unlocks', JSON.stringify(unlocks))
 
+    // Both modes go through the engine's scheduler program (`_tfwr_run` for a
+    // plain run, `__run_stepped__` for a journaled one), so drones behave the
+    // same either way and user exceptions surface as Python tracebacks.
     const code = stepped
       ? `${PREPARE_CODE}\n__run_stepped__(__tfwr_source)`
-      : `${PREPARE_CODE}\nexec(compile(__tfwr_source, '<tfwr>', 'exec'), globals())`
+      : `${PREPARE_CODE}\n_tfwr_run(__tfwr_source)`
     try {
       const raw = await pyodide.runPythonAsync(code)
       if (stepped) {

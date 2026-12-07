@@ -256,3 +256,28 @@ def get_drone_position():
 def get_inventory_json():
     _add_ticks(0)
     return json.dumps(_inventory)
+
+# Multi-drone API. The scheduling machinery lives in 20_drones.py; names
+# resolve at call time, so it is fine that this part runs before it.
+def spawn_drone(function, *args):
+    # 200 ticks when a drone spawned, 1 when the farm was already full.
+    drone = _spawn_drone(function, args)
+    _add_ticks(200, drone is not None)
+    return drone
+
+def wait_for(drone):
+    # The 1 tick for the wait itself is charged inside _wait_for; driving a
+    # queued drone charges the drone's own API calls, like the game does.
+    return _wait_for(drone)
+
+def has_finished(drone):
+    _add_ticks(1)
+    return _has_finished(drone)
+
+def num_drones():
+    _add_ticks(1)
+    return _num_live_drones()
+
+def max_drones():
+    _add_ticks(1)
+    return _MAX_DRONES

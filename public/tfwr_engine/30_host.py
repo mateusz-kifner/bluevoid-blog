@@ -60,45 +60,78 @@ def __state_json__():
     """Host-only helper. The simulation state as JSON."""
     return json.dumps(_state_dict())
 
+def _tfwr_run(source):
+    """Host-only helper. The plain run: compiles `source` into the scheduler
+    program and drives it to completion, draining queued drones at every yield
+    point. User exceptions propagate to the caller (Pyodide turns them into
+    the JS error the runner describes), like a bare `exec` would."""
+    program, _codes = _tfwr_start(source)
+    exec(program, globals())
+    gen = globals()['<module>']()
+    for _token in gen:
+        _drain_drones()
+    _drain_drones()
+
 def __run_stepped__(code):
     """Host-only helper. Runs `code` one top-level statement at a time and
     returns {'journal': [...], 'error': None | traceback}.
 
-    Stepping does not need a board dump per tick: ticks only advance in whole
-    action costs, and the only cell that can ever change is the one under the
-    drone. So one small record per statement - position, that cell, inventory
-    and tick total - captures every state transition the run can produce, and
-    reading the journal once at the end keeps the run as fast as a plain exec.
+    The transformed program yields a `_Mark` after every original statement,
+    so one journal record per statement falls out of the token stream; the
+    record's `code` comes from the pristine unparse taken before the transform
+    touched the tree. Stepping does not need a board dump per tick: ticks only
+    advance in whole action costs, and the only cell that can ever change is
+    the one under the drone. So one small record per statement - position,
+    that cell, inventory and tick total - captures every state transition the
+    run can produce, and reading the journal once at the end keeps the run as
+    fast as a plain exec.
     """
-    import ast
-    import traceback
-
     try:
-        body = ast.parse(code).body
+        program, codes = _tfwr_start(code)
     except SyntaxError:
         return json.dumps({'journal': [], 'error': traceback.format_exc(), **_state_dict()})
+    exec(program, globals())
+    gen = globals()['<module>']()
 
     journal = []
     error = None
-    for index, node in builtins.enumerate(body):
-        step = compile(ast.Module(body=[node], type_ignores=[]), '<step>', 'exec')
-        try:
-            exec(step, globals())
-        except Exception:
-            error = traceback.format_exc()
+    index = 0
+
+    def _record(i, err):
         _settle_growth()
         cell = _board[_drone_pos_y][_drone_pos_x]
         journal.append({
-            'index': index,
-            'code': ast.unparse(node),
+            'index': i,
+            'code': codes[i],
             'ticks': _ticks,
             'x': _drone_pos_x,
             'y': _drone_pos_y,
             'cell': dict(cell),
             'inventory': dict(_inventory),
-            'error': error,
+            'error': err,
         })
-        if error is not None:
+
+    while True:
+        try:
+            token = next(gen)
+            if isinstance(token, _Mark):
+                _record(token.index, None)
+                index = token.index + 1
+            # Every yield point is a scheduler tick: queued drones take their
+            # turn. A drone error surfaces here too and stops the run.
+            _drain_drones()
+        except StopIteration:
+            # Main is done: drones spawned before the script ended still do
+            # their work before the run's state is read.
+            _drain_drones()
+            break
+        except Exception:
+            # Journal the failure from the pending index (clamped: a drone
+            # error at the final yield point lands after the last mark), then
+            # stop - like the old per-statement loop did on its first failure.
+            # Queued drones stay parked.
+            error = traceback.format_exc()
+            _record(builtins.min(index, builtins.len(codes) - 1), error)
             break
     return json.dumps({'journal': journal, 'error': error, **_state_dict()})
 
@@ -111,6 +144,7 @@ def __reset__():
     global _ticks, _animations, _animation_count, _drone_pos_x, _drone_pos_y
     global _board, _water_level, _inventory, _unlocked, _power_level
     global _prefill_items, _growth_due, _next_growth_tick
+    global _debug_session
     # `__tfwr_*` names are the host's channel to the engine and are set before
     # this runs, so reset must keep them. Everything else not defined by the
     # engine itself came from the previous run and gets dropped.
@@ -120,6 +154,8 @@ def __reset__():
                  and not k.startswith('__tfwr_')
                  and not (k.startswith('__') and k.endswith('__'))]:
         del globals()[name]
+    _debug_session = None
+    _reset_drones()
     _ticks = 0
     _animations = []
     _animation_count = 0
@@ -167,21 +203,20 @@ def _debug_vars():
     return out
 
 def __debug_start__(code):
-    """Host-only helper. Parses `code` into top-level statements and opens a
+    """Host-only helper. Parses `code` into the scheduler program and opens a
     debug session. Returns {'ok', 'total', 'error', ...state}: `total` is the
     number of statements to step through, `error` a traceback for a syntax
     error (which leaves no session open), and the state is the fresh engine
     the caller reset and prefilled before this call."""
     global _debug_session
-    import ast
-    import traceback
     _debug_session = None
     try:
-        body = ast.parse(code).body
+        program, codes = _tfwr_start(code)
     except SyntaxError:
         return json.dumps({'ok': False, 'total': 0, 'error': traceback.format_exc(), **_state_dict()})
-    _debug_session = {'body': body, 'index': 0, 'error': None}
-    return json.dumps({'ok': True, 'total': len(body), 'error': None, **_state_dict()})
+    exec(program, globals())
+    _debug_session = {'gen': globals()['<module>'](), 'codes': codes, 'index': 0, 'error': None, 'done': False}
+    return json.dumps({'ok': True, 'total': builtins.len(codes), 'error': None, **_state_dict()})
 
 def __debug_step__():
     """Host-only helper. Executes the next statement of the open debug session
@@ -194,33 +229,58 @@ def __debug_step__():
     session = _debug_session
     if session is None:
         return json.dumps({'done': True, 'index': None, 'entry': None, 'vars': _debug_vars(), 'error': None, **_state_dict()})
-    import ast
-    import traceback
-    body = session['body']
+    codes = session['codes']
     index = session['index']
     entry = None
     error = session['error']
-    if index < len(body) and error is None:
-        node = body[index]
-        session['index'] = index + 1
-        step = compile(ast.Module(body=[node], type_ignores=[]), '<step>', 'exec')
-        try:
-            exec(step, globals())
-        except Exception:
-            error = session['error'] = traceback.format_exc()
-        _settle_growth()
-        cell = _board[_drone_pos_y][_drone_pos_x]
-        entry = {
-            'index': index,
-            'code': ast.unparse(node),
-            'ticks': _ticks,
-            'x': _drone_pos_x,
-            'y': _drone_pos_y,
-            'cell': dict(cell),
-            'inventory': dict(_inventory),
-            'error': error,
-        }
-    done = error is not None or session['index'] >= len(body)
+    if error is None and not session['done'] and index < builtins.len(codes):
+        mark = None
+        while True:
+            try:
+                token = next(session['gen'])
+            except StopIteration:
+                # The script ended before reaching its next mark (a top-level
+                # return, say): the session is simply done.
+                session['done'] = True
+                break
+            except Exception:
+                error = session['error'] = traceback.format_exc()
+                break
+            if isinstance(token, _Mark):
+                mark = token
+                break
+            # Fairness yield inside a loop: same scheduler tick as a stepped
+            # run gets, drones included.
+            _drain_drones()
+        if error is not None:
+            _settle_growth()
+            cell = _board[_drone_pos_y][_drone_pos_x]
+            entry = {
+                'index': index,
+                'code': codes[index],
+                'ticks': _ticks,
+                'x': _drone_pos_x,
+                'y': _drone_pos_y,
+                'cell': dict(cell),
+                'inventory': dict(_inventory),
+                'error': error,
+            }
+        elif mark is not None:
+            session['index'] = mark.index + 1
+            _settle_growth()
+            cell = _board[_drone_pos_y][_drone_pos_x]
+            entry = {
+                'index': mark.index,
+                'code': codes[mark.index],
+                'ticks': _ticks,
+                'x': _drone_pos_x,
+                'y': _drone_pos_y,
+                'cell': dict(cell),
+                'inventory': dict(_inventory),
+                'error': None,
+            }
+            _drain_drones()
+    done = error is not None or session['done'] or session['index'] >= builtins.len(codes)
     return json.dumps({'done': done, 'index': entry['index'] if entry else None, 'entry': entry, 'vars': _debug_vars(), 'error': error, **_state_dict()})
 
 # Names the engine itself defines. __reset__ removes everything else so one
