@@ -8,9 +8,14 @@ const year = new Date().getFullYear()
       <p class="text-sm text-muted-foreground">
         BlueVoid &copy; {{ year }} &middot; Mateusz Kifner
       </p>
-      <NuxtLink to="/test" class="text-sm text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline">
-        Tests
-      </NuxtLink>
+      <div class="flex items-center gap-4">
+        <NuxtLink to="/tfwr" class="text-sm text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline">
+          TFWR IDE
+        </NuxtLink>
+        <NuxtLink to="/test" class="text-sm text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline">
+          Tests
+        </NuxtLink>
+      </div>
     </div>
   </footer>
 </template>
