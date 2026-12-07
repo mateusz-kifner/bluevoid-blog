@@ -29,6 +29,6 @@ offline reference while working on the TFWR clone in this repo.
 - Prefer `code/index.md` and the matching `code/<function>.md` page when you need the
   exact signature or behaviour of a game function.
 - `reference/gaps.md` lists entries whose descriptions are missing in the source text.
-- The docs describe the original game; this repo's engine (`public/tfwr_api.py`) is an
+- The docs describe the original game; this repo's engine (`public/tfwr_engine/`) is an
   independent reimplementation and may differ in details. When in doubt, the engine
   source is authoritative for *this* project, the docs for game semantics.

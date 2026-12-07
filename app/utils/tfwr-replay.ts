@@ -28,7 +28,7 @@ export type TfwrActionType =
 /**
  * Maps a journal statement to the action it performs, or null for statements
  * that only read state (queries, prints, comparisons). Mirrors the API
- * surface of public/tfwr_api.py; matching is substring-based because a
+ * surface of the TFWR engine (public/tfwr_engine/); matching is substring-based because a
  * top-level statement can nest calls (e.g. `if get_entity_type() == X: harvest()`).
  */
 export function classifyTfwrAction(code: string): TfwrActionType | null {
