@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, watch, watchEffect } from 'vue'
 import Map from './Map.vue'
+import Map3D from './Map3D.vue'
 import ItemsPanel from './ItemsPanel.vue'
 import { Switch } from '~/components/ui/switch'
 import { Button } from '~/components/ui/button'
+import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group'
 import { REPLAY_WINDOW_SIZE_DEFAULT } from '~/utils/tfwr-replay'
 import type { PrefillResult } from '~/utils/tfwr-prefill'
 import type { TfwrStep } from '~/utils/tfwr-runner'
@@ -28,6 +30,13 @@ const debug = computed({
   get: () => props.debug ?? false,
   set: (v: boolean) => emit('update:debug', v),
 })
+
+/** Which map renderer shows the board; both views share every prop. */
+const mapView = ref<'2d' | '3d'>('2d')
+
+function setMapView(value: unknown) {
+  if (value === '2d' || value === '3d') mapView.value = value
+}
 
 const replayIndex = ref<number>(-1)
 const replayPlaying = ref(false)
@@ -104,7 +113,37 @@ const allItems = computed(() => {
 <template>
   <div class="space-y-3">
     <ItemsPanel :items="allItems" :prefill="prefill" />
+    <div class="flex items-center gap-2">
+      <span class="text-sm">Map view</span>
+      <ToggleGroup
+        :model-value="mapView"
+        variant="outline"
+        size="sm"
+        type="single"
+        class="ml-auto"
+        @update:model-value="setMapView"
+      >
+        <ToggleGroupItem value="2d" aria-label="2D map">2D</ToggleGroupItem>
+        <ToggleGroupItem value="3d" aria-label="3D map">3D</ToggleGroupItem>
+      </ToggleGroup>
+    </div>
+    <!-- Both renderers take identical props, so replay/debug state survives switching. -->
     <Map
+      v-if="mapView === '2d'"
+      :board="board"
+      :board-size="boardSize"
+      :drone-x="droneX"
+      :drone-y="droneY"
+      :debug="debug"
+      :steps="steps"
+      :replay-index="replayIndex"
+      :replay-playing="replayPlaying"
+      :replay-speed="replaySpeed"
+      :replay-window-size="replayWindowSize"
+      @update:debug="debug = $event"
+    />
+    <Map3D
+      v-else
       :board="board"
       :board-size="boardSize"
       :drone-x="droneX"

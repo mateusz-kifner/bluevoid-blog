@@ -7,50 +7,17 @@
  * Markers are plain CSS-positioned elements inside the (transformed) board
  * wrapper, so they pan and zoom with the grid without extra math.
  */
-import type { Component } from 'vue'
-import {
-  IconArrowNarrowUp,
-  IconChefHat,
-  IconCoin,
-  IconLockOpen,
-  IconPig,
-  IconSeedling,
-  IconShovel,
-  IconTool,
-  IconTransferVertical,
-  IconWheat,
-} from '@tabler/icons-vue'
-import type { ReplayMarker, TfwrActionType } from '~/utils/tfwr-replay'
+import type { ReplayMarker } from '~/utils/tfwr-replay'
 import { REPLAY_CELL_SIZE } from '~/utils/tfwr-replay'
+import { MARKER_META, MOVE_ROTATION } from '~/utils/tfwr-marker-meta'
 
 const props = defineProps<{
   markers: ReplayMarker[]
   boardSize: number
 }>()
 
-const markerMeta: Record<TfwrActionType, { icon: Component, color: string, label: string }> = {
-  move: { icon: IconArrowNarrowUp, color: 'text-sky-300', label: 'move' },
-  harvest: { icon: IconWheat, color: 'text-amber-300', label: 'harvest' },
-  plant: { icon: IconSeedling, color: 'text-green-400', label: 'plant' },
-  till: { icon: IconShovel, color: 'text-orange-300', label: 'till' },
-  swap: { icon: IconTransferVertical, color: 'text-violet-300', label: 'swap' },
-  item: { icon: IconTool, color: 'text-pink-300', label: 'use item' },
-  unlock: { icon: IconLockOpen, color: 'text-fuchsia-300', label: 'unlock' },
-  flip: { icon: IconCoin, color: 'text-yellow-300', label: 'flip' },
-  hat: { icon: IconChefHat, color: 'text-cyan-300', label: 'change hat' },
-  piggy: { icon: IconPig, color: 'text-rose-300', label: 'pet the piggy' },
-}
-
-/** ArrowNarrowUp points north; rotate it to face the travel direction. */
-const moveRotation: Record<NonNullable<ReplayMarker['direction']>, number> = {
-  up: 0,
-  right: 90,
-  down: 180,
-  left: 270,
-}
-
 function meta(marker: ReplayMarker) {
-  return markerMeta[marker.type]
+  return MARKER_META[marker.type]
 }
 
 function markerStyle(marker: ReplayMarker) {
@@ -62,7 +29,7 @@ function markerStyle(marker: ReplayMarker) {
 }
 
 function iconStyle(marker: ReplayMarker) {
-  const rotation = marker.direction ? moveRotation[marker.direction] : undefined
+  const rotation = marker.direction ? MOVE_ROTATION[marker.direction] : undefined
   return rotation === undefined ? undefined : { transform: `rotate(${rotation}deg)` }
 }
 </script>

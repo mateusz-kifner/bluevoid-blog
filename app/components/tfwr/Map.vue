@@ -4,6 +4,7 @@ import { IconZoomIn, IconZoomOut, IconMaximize } from '@tabler/icons-vue'
 import { Button } from '~/components/ui/button'
 import { usePanZoom } from '~/composables/tfwr/usePanZoom'
 import { REPLAY_CELL_SIZE, REPLAY_WINDOW_SIZE_DEFAULT, useTfwrReplayWindow } from '~/composables/tfwr/useTfwrReplayWindow'
+import { entityTexture } from '~/utils/tfwr-tiles'
 import MapTile from './MapTile.vue'
 import ReplayMarkerLayer from './ReplayMarkerLayer.vue'
 
@@ -23,26 +24,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:debug': [value: boolean]
 }>()
-
-const entityTextures: Record<string, string> = {
-  'Grass': '/tfwr/grass1.svg',
-  'Bush': '/tfwr/bush1.svg',
-  'Tree': '/tfwr/oak.svg',
-  'Carrots': '/tfwr/wheat1.svg',
-  'Pumpkin': '/tfwr/wheat2.svg',
-  'Sunflower': '/tfwr/wheat3.svg',
-  'Cactus': '/tfwr/seed.svg',
-  'Hedge': '/tfwr/bush2.svg',
-  'Treasure': '/tfwr/diamond.svg',
-  'Dinosaur': '/tfwr/seed.svg',
-  'Dead_Pumpkin': '/tfwr/mushroom1.svg',
-  'Apple': '/tfwr/seed.svg',
-}
-
-function entityTexture(entity: string | null) {
-  if (!entity) return ''
-  return entityTextures[entity] || '/tfwr/seed.svg'
-}
 
 // Tiles read shared state through injection instead of one prop per tile.
 provide('tfwr:state', props)
