@@ -47,11 +47,6 @@ Microlighter provides syntax highlighting for code blocks via the CSS Custom Hig
 - Applies `microlighter` to `<pre>` via `:class="cn('microlighter', props.class, languageClass)"` (line 2).
 - Ensures the language class (`language-<lang>`) is added when missing.
 
-#### `app/components/tfwr/Editor.vue`
-- Uses `class="microlighter"` on a `<pre>` element for the editable TFWR code sample.
-- A `actions` slot overlaid in the editor's top-right corner hosts the icon-only Run and console-toggle buttons (passed in from `app/pages/tfwr.vue`).
-- Scoped CSS defines the editor's shared monospace metrics plus `.microlighter` and `.tfwr-editor-lines` styles for the gutter, line-height, and contenteditable behavior.
-
 ### Summary of Usage
 
 | Location | Usage |
@@ -59,7 +54,6 @@ Microlighter provides syntax highlighting for code blocks via the CSS Custom Hig
 | `app/plugins/microlighter.client.ts` | Plugin that calls `highlightAll` from `microlighter` |
 | `app/components/ui/code-block/CodeBlockContent.vue` | Renders code blocks with `microlighter` class |
 | `app/components/content/ProsePre.vue` | Wraps prose `<pre>` elements with `microlighter` |
-| `app/components/tfwr/Editor.vue` | Editable code editor with `microlighter` class and scoped styles |
 | `app/assets/css/main.css` | Imports Microlighter theme and overrides token colors |
 
 ## Notes

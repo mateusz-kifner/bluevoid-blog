@@ -9,9 +9,6 @@ const year = new Date().getFullYear()
         BlueVoid &copy; {{ year }} &middot; Mateusz Kifner
       </p>
       <div class="flex items-center gap-4">
-        <NuxtLink to="/tfwr" class="text-sm text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline">
-          TFWR IDE
-        </NuxtLink>
         <NuxtLink to="/test" class="text-sm text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline">
           Tests
         </NuxtLink>

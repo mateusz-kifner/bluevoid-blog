@@ -7,13 +7,6 @@ import { fileURLToPath } from 'url';
 
 const THEME_INIT_SCRIPT = `(function(){try{var stored=window.localStorage.getItem('theme');var mode=(stored==='light'||stored==='dark'||stored==='auto')?stored:'auto';var prefersDark=window.matchMedia('(prefers-color-scheme: dark)').matches;var resolved=mode==='auto'?(prefersDark?'dark':'light'):mode;var root=document.documentElement;root.classList.remove('light','dark');root.classList.add(resolved);if(mode==='auto'){root.removeAttribute('data-theme')}else{root.setAttribute('data-theme',mode)}root.style.colorScheme=resolved;}catch(e){}})();`;
 
-const PYODIDE_EXCLUDE = [
-  "!**/*.{md,html}",
-  "!**/*.d.ts",
-  "!**/*.whl",
-  "!**/pyodide/node_modules",
-];
-
 /**
  * MicroLighter loads its language grammars with a relative dynamic import
  * (`./grammars/<language>.js`) from the chunk that calls `highlightAll()`, so
@@ -34,19 +27,6 @@ function viteStaticCopyGrammars() {
   });
 }
 
-function viteStaticCopyPyodide() {
-  const pyodideDir = dirname(fileURLToPath(import.meta.resolve("pyodide")));
-  console.log("pyodideDir",pyodideDir)
-  return viteStaticCopy({
-    targets: [
-      {
-        src: [join(pyodideDir, "*").replace(/\\/g, "/")].concat(PYODIDE_EXCLUDE),
-        dest: "assets",
-      },
-    ],
-  });
-}
-
 export default defineNuxtConfig({
 	modules: ["@nuxt/content", "shadcn-nuxt", "@nuxtjs/color-mode"],
 	devtools: { enabled: true },
@@ -56,8 +36,8 @@ export default defineNuxtConfig({
 		// MicroLighter loads its grammars with a relative dynamic import. Vite's
 		// dep pre-bundler rewrites it into the .vite/deps folder, where the grammar
 		// files are not copied, so it has to be served as-is.
-		optimizeDeps: { exclude: ["pyodide", "microlighter"] },
-		plugins: [tailwindcss(), viteStaticCopyPyodide(), viteStaticCopyGrammars()],
+		optimizeDeps: { exclude: ["microlighter"] },
+		plugins: [tailwindcss(), viteStaticCopyGrammars()],
   },
 	devServer: { host: '0.0.0.0' },
 	nitro: {
